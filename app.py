@@ -1,24 +1,16 @@
 import re
-from io import BytesIO
-import numpy as np
 import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
 import streamlit as st
 from mplsoccer import Pitch
-import matplotlib.pyplot as plt
-from PIL import Image
-from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch
 
-st.set_page_config(layout="wide", page_title="Pass Map Dashboard")
-st.title("Pass Map Dashboard")
-
 # ==========================
-# Pitch / rules configuration
+# Configuração de passes
 # ==========================
 GOAL_X = 120
 GOAL_Y = 40
-FINAL_THIRD_LINE_X = 80  
-PROGRESSIVE_THRESHOLD = 0.75  
 
 RAW = """
 Angel vs IMG (40 Min)
@@ -263,6 +255,7 @@ COORD_RE = re.compile(
 )
 
 def parse_matches(raw_text: str) -> dict[str, pd.DataFrame]:
+    """Parse raw text data into match dataframes."""
     lines = raw_text.splitlines()
     matches_lines: dict[str, list[str]] = {}
     current_match = None
@@ -292,175 +285,130 @@ def parse_matches(raw_text: str) -> dict[str, pd.DataFrame]:
 
     out = {}
     for match_name, m_lines in matches_lines.items():
-        pass_success = []
         coord_points = []
         for line in m_lines:
-            ll = line.strip().lower()
-            if TIME_LINE_RE.match(line):
-                pass_success.append("errado" not in ll)
             cm = COORD_RE.search(line)
             if cm:
                 coord_points.append((float(cm.group(1)), float(cm.group(2))))
 
-        coord_pairs = len(coord_points) // 2
-        n_passes = min(len(pass_success), coord_pairs)
-        if n_passes == 0: continue
+        if len(coord_points) == 0:
+            continue
 
-        passes = []
-        for i in range(n_passes):
-            start, end = coord_points[2 * i], coord_points[2 * i + 1]
-            passes.append({
-                "x_start": start[0], "y_start": start[1],
-                "x_end": end[0], "y_end": end[1],
-                "certo": pass_success[i],
-                "errado": not pass_success[i]
-            })
-
-        df = pd.DataFrame(passes)
-        dist_i = np.sqrt((GOAL_X - df["x_start"])**2 + (GOAL_Y - df["y_start"])**2)
-        dist_f = np.sqrt((GOAL_X - df["x_end"])**2 + (GOAL_Y - df["y_end"])**2)
-        df["progressive"] = dist_f <= dist_i * PROGRESSIVE_THRESHOLD
-        df["into_final_third"] = (df["x_start"] < FINAL_THIRD_LINE_X) & (df["x_end"] >= FINAL_THIRD_LINE_X)
-        df["forward"] = df["x_end"] > df["x_start"]
-        df["backward"] = df["x_end"] < df["x_start"]
-        df["right"] = df["y_end"] > df["y_start"]
-        df["left"] = df["y_end"] < df["y_start"]
+        start = coord_points[::2]
+        end = coord_points[1::2]
+        
+        df = pd.DataFrame({
+            "x_start": [c[0] for c in start],
+            "y_start": [c[1] for c in start],
+            "x_end": [c[0] for c in end],
+            "y_end": [c[1] for c in end]
+        })
         out[match_name] = df
+    
     return out
 
-def compute_stats(df: pd.DataFrame) -> dict:
-    total = len(df)
-    acc = (df["certo"].sum() / total * 100.0) if total else 0.0
-    
-    prog_tentados = int(df["progressive"].sum())
-    prog_acertados = int((df["progressive"] & df["certo"]).sum())
-    
-    tf_tentados = int(df["into_final_third"].sum())
-    tf_acertados = int((df["into_final_third"] & df["certo"]).sum())
-    
-    # NOVAS MÉTRICAS DE DIRECIONAMENTO
-    fwd_count = int(df["forward"].sum())
-    back_count = int(df["backward"].sum())
-    fwd_pct_total = (fwd_count / total * 100.0) if total else 0.0
-    
-    return {
-        "total": total,
-        "certo": int(df["certo"].sum()),
-        "errado": int(df["errado"].sum()),
-        "acc": acc,
-        "prog_tent": prog_tentados,
-        "prog_acer": prog_acertados,
-        "tf_tent": tf_tentados,
-        "tf_acer": tf_acertados,
-        "fwd": fwd_count,
-        "back": back_count,
-        "fwd_total_pct": fwd_pct_total  # % de passes pra frente sobre o total
-    }
-
-def draw_pass_map(df: pd.DataFrame, title: str) -> Image.Image:
-    pitch = Pitch(pitch_type="statsbomb", pitch_color="#f5f5f5", line_color="#4a4a4a")
-    fig, ax = pitch.draw(figsize=(6.8, 4.5))
-    ax.axvline(x=FINAL_THIRD_LINE_X, color="#FFD54F", linewidth=1.1, alpha=0.25)
-    
-    for _, row in df.iterrows():
-        if row["errado"]:
-            # Vermelho mais sólido
-            color, width = (0.95, 0.18, 0.18, 0.80), 1.55 
-        elif row["progressive"]:
-            # Azul Progressivo bem destacado (Alpha 0.95)
-            color, width = (0.15, 0.50, 1.00, 0.75), 1.80 
-        else:
-            # Passe Certo comum mais visível (Alpha 0.65)
-            color, width = (0.60, 0.60, 0.60, 0.50), 1.25 
-            
-        pitch.arrows(row["x_start"], row["y_start"], row["x_end"], row["y_end"],
-                     color=color, width=width, headwidth=2, headlength=2, ax=ax)
-        
-    ax.set_title(title, fontsize=12, pad=10)
-    
-    # Legenda ajustada para ser opaca (Alpha 1.0)
-    legend_elements = [
-        Line2D([0], [0], color=(0.15, 0.50, 1.00, 0.95), lw=2.5, label="Progressive Pass"),
-        Line2D([0], [0], color=(0.95, 0.18, 0.18, 0.85), lw=2.5, label="Unsuccessful Pass"),
-        Line2D([0], [0], color=(0.60, 0.60, 0.60, 0.65), lw=2.5, label="Completed Passs"),
-    ]
-    ax.legend(
-        handles=legend_elements, 
-        loc="upper left", 
-        fontsize="x-small", 
-        frameon=True, 
-        facecolor="white", 
-        framealpha=1.0,  # Legenda sem transparência
-        edgecolor="#4a4a4a"
+def draw_heatmap_origin(df: pd.DataFrame, title: str):
+    """Draw a heatmap of pass origins with KDE visualization."""
+    pitch = Pitch(
+        pitch_type="statsbomb",
+        pitch_color="#6BB36B",
+        line_color="white"
     )
     
-    arrow = FancyArrowPatch((0.45, 0.05), (0.55, 0.05), transform=fig.transFigure,
-                             arrowstyle="-|>", mutation_scale=15, linewidth=2, color="#333333")
+    fig, ax = pitch.draw(figsize=(10, 7))
+    
+    # KDE Heatmap
+    pitch.kdeplot(
+        df["x_start"],
+        df["y_start"],
+        ax=ax,
+        cmap="Reds",
+        shade=True,
+        levels=100,
+        alpha=0.7
+    )
+    
+    # Scatter points
+    pitch.scatter(
+        df["x_start"],
+        df["y_start"],
+        ax=ax,
+        color="black",
+        s=15,
+        alpha=0.6
+    )
+    
+    # Title
+    plt.title(title, fontsize=14, fontweight="bold")
+    
+    # Attack direction arrow
+    arrow = FancyArrowPatch(
+        (0.45, 0.05), (0.55, 0.05),
+        transform=fig.transFigure,
+        arrowstyle='-|>',
+        mutation_scale=15,
+        linewidth=2,
+        color='#333333'
+    )
     fig.patches.append(arrow)
-    fig.text(0.5, 0.02, "Attack Direction", ha="center", fontsize=9, color="#333333")
     
-    buf = BytesIO()
-    fig.savefig(buf, format="png", dpi=100, bbox_inches="tight")
-    buf.seek(0)
-    return Image.open(buf)
-
-# --- Lógica do Dashboard ---
-matches_data = parse_matches(RAW)
-df_all = pd.concat(matches_data.values(), ignore_index=True)
-full_data = {"All games": df_all}
-full_data.update(matches_data)
-
-st.sidebar.header("📋 Filter Configuration")
-selected_match = st.sidebar.radio("Select a match", list(full_data.keys()), index=0)
-
-st.sidebar.divider()
-
-# O NOVO SLICER (Filtro de passes para frente)
-apenas_frente = st.sidebar.checkbox("Show only forward passes", value=False)
-
-# Pegamos os dados originais do jogo selecionado
-df_sel = full_data[selected_match]
-
-# Calculamos as estatísticas SEMPRE sobre o total do jogo (para manter o contexto)
-stats = compute_stats(df_sel)
-
-# Aplicamos o filtro APENAS no DataFrame que será enviado para o MAPA
-df_mapa = df_sel.copy()
-if apenas_frente:
-    df_mapa = df_mapa[df_mapa["forward"] == True]
-
-col_stats, col_map = st.columns([1, 2], gap="large")
-
-with col_stats:
-    st.subheader("📊 Stats")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Total", stats["total"])
-    c2.metric("Succesful", stats["certo"])
-    c3.metric("%", f'{stats["acc"]:.1f}%')
+    fig.text(
+        0.5, 0.03,
+        'Attack Direction',
+        ha='center',
+        va='center',
+        fontsize=10,
+        color='#333333'
+    )
     
-    st.divider()
-    st.subheader("🚀 Progressive Passes")
-    p1, p2 = st.columns(2)
-    p1.metric("Attempts", stats["prog_tent"])
-    p2.metric("Successful", stats["prog_acer"])
-    
-    st.divider()
-    st.subheader("🎯 Passes into the Final Third")
-    f1, f2 = st.columns(2)
-    f1.metric("Attempts", stats["tf_tent"])
-    f2.metric("Sucessful", stats["tf_acer"])
-    
-    # SEÇÃO ALTERADA CONFORME SOLICITADO
-    st.divider()
-    st.subheader("↕️ Direction")
-    d1, d2, d3 = st.columns(3)
-    d1.metric("Forward", stats["fwd"])
-    d2.metric("Backward", stats["back"])
-    d3.metric("% Vertical", f'{stats["fwd_total_pct"]:.1f}%')
-    st.caption("This represent the % of forward passes.")
+    plt.tight_layout()
+    return fig
 
-with col_map:
-    # Definimos o subtítulo com base no filtro ativo
-    label_filtro = " (Only Forward)" if apenas_frente else ""
-    st.subheader(f"Pass Map{label_filtro}")
-    st.image(draw_pass_map(df_mapa, f"Map: {selected_match}"), width=640)
+def main():
+    """Main function with Streamlit interface."""
+    st.set_page_config(layout="wide", page_title="Pass Origin Heatmap")
+    st.title("⚽ Pass Origin Heatmap Generator")
+    
+    # Parse matches
+    matches_data = parse_matches(RAW)
+    
+    # Create aggregated "All games" data
+    df_all = pd.concat(matches_data.values(), ignore_index=True)
+    full_data = {"All games": df_all}
+    full_data.update(matches_data)
+    
+    matches_list = list(full_data.keys())
+    
+    # Sidebar configuration
+    st.sidebar.header("📋 Configuration")
+    selected_match = st.sidebar.selectbox(
+        "Select a match:",
+        matches_list,
+        index=0
+    )
+    
+    # Get selected data
+    df = full_data[selected_match]
+    
+    # Display statistics
+    st.sidebar.divider()
+    st.sidebar.subheader("📊 Statistics")
+    st.sidebar.metric("Total Passes", len(df))
+    st.sidebar.metric("Unique Starting Positions", df[["x_start", "y_start"]].drop_duplicates().shape[0])
+    
+    # Generate heatmap
+    st.subheader(f"Heatmap for: {selected_match}")
+    
+    if len(df) > 0:
+        fig = draw_heatmap_origin(df, f"Heatmap de Origem dos Passes - {selected_match}")
+        st.pyplot(fig)
+        
+        # Display pass data table
+        st.divider()
+        st.subheader("📋 Pass Data")
+        st.dataframe(df, use_container_width=True)
+    else:
+        st.warning("No pass data available for this match.")
+
+if __name__ == "__main__":
+    main()
