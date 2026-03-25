@@ -315,7 +315,7 @@ def draw_heatmap_origin(df: pd.DataFrame, title: str):
         line_color="white"
     )
     
-    fig, ax = pitch.draw(figsize=(12, 8))
+    fig, ax = pitch.draw(figsize=(6.4, 4.267))
     
     # KDE Heatmap
     pitch.kdeplot(
@@ -336,31 +336,31 @@ def draw_heatmap_origin(df: pd.DataFrame, title: str):
         color="black",
         edgecolors="white",
         linewidth=0.5,
-        s=25,
+        s=20,
         alpha=0.7,
         zorder=3
     )
     
     # Title
-    plt.title(title, fontsize=16, fontweight="bold", pad=20)
+    plt.title(title, fontsize=14, fontweight="bold", pad=15)
     
     # Attack direction arrow
     arrow = FancyArrowPatch(
         (0.45, 0.05), (0.55, 0.05),
         transform=fig.transFigure,
         arrowstyle='-|>',
-        mutation_scale=15,
-        linewidth=2,
+        mutation_scale=12,
+        linewidth=1.5,
         color='#333333'
     )
     fig.patches.append(arrow)
     
     fig.text(
-        0.5, 0.03,
+        0.5, 0.02,
         'Attack Direction →',
         ha='center',
         va='center',
-        fontsize=10,
+        fontsize=8,
         color='#333333'
     )
     
@@ -375,7 +375,7 @@ def draw_heatmap_destination(df: pd.DataFrame, title: str):
         line_color="white"
     )
     
-    fig, ax = pitch.draw(figsize=(12, 8))
+    fig, ax = pitch.draw(figsize=(6.4, 4.267))
     
     # KDE Heatmap
     pitch.kdeplot(
@@ -397,31 +397,31 @@ def draw_heatmap_destination(df: pd.DataFrame, title: str):
         color="black",
         edgecolors="white",
         linewidth=0.5,
-        s=25,
+        s=20,
         alpha=0.7,
         zorder=3
     )
     
     # Title
-    plt.title(title, fontsize=16, fontweight="bold", pad=20)
+    plt.title(title, fontsize=14, fontweight="bold", pad=15)
     
     # Attack direction arrow
     arrow = FancyArrowPatch(
         (0.45, 0.05), (0.55, 0.05),
         transform=fig.transFigure,
         arrowstyle='-|>',
-        mutation_scale=15,
-        linewidth=2,
+        mutation_scale=12,
+        linewidth=1.5,
         color='#333333'
     )
     fig.patches.append(arrow)
     
     fig.text(
-        0.5, 0.03,
+        0.5, 0.02,
         'Attack Direction →',
         ha='center',
         va='center',
-        fontsize=10,
+        fontsize=8,
         color='#333333'
     )
     
@@ -453,13 +453,6 @@ def main():
         index=0
     )
     
-    # Heatmap type selection
-    heatmap_type = st.sidebar.radio(
-        "Select heatmap type:",
-        ["📤 Pass Origin", "📥 Pass Destination"],
-        index=0
-    )
-    
     # Get selected data
     df = full_data[selected_match]
     
@@ -467,41 +460,36 @@ def main():
     st.sidebar.divider()
     st.sidebar.subheader("📊 Statistics")
     st.sidebar.metric("Total Passes", len(df))
+    st.sidebar.metric(
+        "Unique Starting Positions", 
+        df[["x_start", "y_start"]].drop_duplicates().shape[0]
+    )
+    st.sidebar.metric(
+        "Unique Destination Positions", 
+        df[["x_end", "y_end"]].drop_duplicates().shape[0]
+    )
     
-    if heatmap_type == "📤 Pass Origin":
-        st.sidebar.metric(
-            "Unique Starting Positions", 
-            df[["x_start", "y_start"]].drop_duplicates().shape[0]
-        )
-    else:
-        st.sidebar.metric(
-            "Unique Destination Positions", 
-            df[["x_end", "y_end"]].drop_duplicates().shape[0]
-        )
-    
-    # Generate heatmap
+    # Generate heatmaps side by side
     st.divider()
     
     if len(df) > 0:
-        if heatmap_type == "📤 Pass Origin":
-            st.subheader(f"Pass Origin Heatmap - {selected_match}")
-            fig = draw_heatmap_origin(
-                df, 
-                f"Heatmap de Origem dos Passes - {selected_match}"
-            )
-        else:
-            st.subheader(f"Pass Destination Heatmap - {selected_match}")
-            fig = draw_heatmap_destination(
-                df, 
-                f"Heatmap de Destino dos Passes - {selected_match}"
-            )
+        col1, col2 = st.columns(2)
         
-        st.pyplot(fig, use_container_width=True)
+        with col1:
+            st.subheader("📤 Pass Origin")
+            fig_origin = draw_heatmap_origin(
+                df, 
+                f"Pass Origin - {selected_match}"
+            )
+            st.pyplot(fig_origin, use_container_width=True)
         
-        # Display pass data table
-        st.divider()
-        st.subheader("📋 Pass Data")
-        st.dataframe(df, use_container_width=True)
+        with col2:
+            st.subheader("📥 Pass Destination")
+            fig_destination = draw_heatmap_destination(
+                df, 
+                f"Pass Destination - {selected_match}"
+            )
+            st.pyplot(fig_destination, use_container_width=True)
     else:
         st.warning("No pass data available for this match.")
 
