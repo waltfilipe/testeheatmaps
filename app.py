@@ -401,7 +401,7 @@ def main():
     
     if len(df) > 0:
         fig = draw_heatmap_origin(df, f"Heatmap de Origem dos Passes - {selected_match}")
-        st.pyplot(fig)
+        st.pyplot(fig, width=640)
         
         # Display pass data table
         st.divider()
